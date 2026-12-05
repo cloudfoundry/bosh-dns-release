@@ -3,7 +3,7 @@ module test-recursor
 go 1.26.11
 
 require (
-	github.com/miekg/dns v1.1.73
+	github.com/miekg/dns v1.1.74
 	gopkg.in/yaml.v3 v3.0.1
 )
 
