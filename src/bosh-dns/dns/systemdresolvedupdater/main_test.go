@@ -740,6 +740,8 @@ var _ = Describe("systemd-resolved domains", func() {
 			Entry("the proxy stub", false, []string{"127.0.0.54:53"}, nil, nil, true),
 			Entry("the stub after another recursor", false, []string{"10.0.0.2:53", "127.0.0.53:53"}, nil, nil, true),
 			Entry("the stub address on another port", false, []string{"127.0.0.53:5353"}, nil, nil, false),
+			Entry("the stub on port 53 spelled with a leading zero", false, []string{"127.0.0.53:053"}, nil, nil, true),
+			Entry("the stub on port 53 read from resolv.conf with a leading zero", false, nil, []string{"127.0.0.53:053"}, nil, true),
 			Entry("the stub as an IPv4-mapped address", false, []string{"[::ffff:127.0.0.53]:53"}, nil, nil, true),
 			Entry("an explicit stub excluded", false, []string{"127.0.0.53"}, nil, []string{"127.0.0.53:53"}, false),
 			Entry("the other stub excluded", false, []string{"127.0.0.53:53"}, nil, []string{"127.0.0.54:53"}, true),

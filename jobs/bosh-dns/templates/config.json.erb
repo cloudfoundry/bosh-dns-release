@@ -1,4 +1,6 @@
 <%
+  require 'ipaddr'
+
   # The systemd-resolved updater applies the same rules. Both are tested against
   # src/bosh-dns/dns/server/aliases/testdata/domain_corpus.json.
   canonical_domain = lambda do |label, raw|
@@ -38,12 +40,59 @@
     suffix_by_alias[key] = suffix
   end
 
-  # bosh-dns forwards to the systemd-resolved stub resolver when recursors names
+  # bosh-dns forwards to the systemd-resolved stub resolver when a recursor names
   # it, or when recursors is empty and bosh-dns reads either stub address from
-  # resolv.conf.
-  without_port = ->(r) { r.to_s.sub(/:53\z/, '') }
-  stubs = (p('recursors').empty? ? %w[127.0.0.53 127.0.0.54] : p('recursors')).map(&without_port) & %w[127.0.0.53 127.0.0.54]
-  stubs -= p('excluded_recursors').map(&without_port)
+  # resolv.conf. The systemd-resolved updater makes the same judgement at runtime
+  # (src/bosh-dns/dns/systemdresolvedupdater/main.go, forwardsToStubResolver), and
+  # the two must agree, so this mirrors the server: a recursor is normalised the
+  # way config.AppendDefaultDNSPortIfMissing normalises it, excluded_recursors are
+  # removed by an exact string match on those normalised forms, and a leftover
+  # recursor names a stub when its address is 127.0.0.53 or 127.0.0.54 and its
+  # port resolves to 53. The template can't read resolv.conf, so it treats an
+  # empty recursors as both stubs and passes only when excluded_recursors removes
+  # both.
+  stub_ips = %w[127.0.0.53 127.0.0.54].map { |s| IPAddr.new(s) }
+
+  # append_dns_port mirrors config.AppendDefaultDNSPortIfMissing: an address that
+  # already carries a port is kept verbatim, and a bare address is parsed and
+  # rejoined with :53, which folds an IPv4-mapped form to its IPv4 string.
+  append_dns_port = lambda do |raw|
+    addr = raw.to_s
+    return addr if addr =~ /\A\[.+\]:[^:]*\z/ # [host]:port
+    return addr if addr.count(':') == 1       # host:port
+    begin
+      "#{IPAddr.new(addr).native}:53"
+    rescue IPAddr::Error
+      addr
+    end
+  end
+
+  # stub_on_port_53 mirrors stubResolver: it returns the stub address a normalised
+  # recursor names on port 53, or nil for anything else. Like Go's net, it reads a
+  # port such as "053" as 53.
+  stub_on_port_53 = lambda do |addr|
+    if addr =~ /\A\[(.+)\]:([^:]*)\z/
+      host, port = Regexp.last_match(1), Regexp.last_match(2)
+    elsif addr =~ /\A\[.+\]\z/ # bracketed without a port: net.ParseIP fails
+      next nil
+    elsif addr.count(':') == 1
+      host, port = addr.split(':', 2)
+    else
+      host, port = addr, '53'
+    end
+    next nil unless port =~ /\A\d+\z/ && port.to_i == 53
+    begin
+      ip = IPAddr.new(host).native
+    rescue IPAddr::Error
+      next nil
+    end
+    stub_ips.any? { |stub| stub == ip } ? ip.to_s : nil
+  end
+
+  recursors = p('recursors')
+  candidates = recursors.empty? ? %w[127.0.0.53:53 127.0.0.54:53] : recursors.map(&append_dns_port)
+  candidates -= p('excluded_recursors').map(&append_dns_port)
+  stubs = candidates.map(&stub_on_port_53).compact
   if p('configure_systemd_resolved') && !p('disable_recursors') && !stubs.empty? &&
      (!routing_domains.empty? || !alias_suffixes.empty?)
     raise 'systemd_resolved.routing_domains and alias_suffixes need disable_recursors: true, or recursors that do not ' \

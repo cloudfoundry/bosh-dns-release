@@ -195,6 +195,30 @@ describe 'bosh-dns' do
         end
       end
 
+      context 'with the stub resolver as an IPv4-mapped explicit recursor' do
+        let(:properties) { stub_properties.merge('recursors' => ['[::ffff:127.0.0.53]:53'], 'systemd_resolved' => {'routing_domains' => ['bosh']}) }
+
+        it 'fails to render' do
+          expect { rendered }.to raise_error(/need disable_recursors: true/)
+        end
+      end
+
+      context 'with the stub resolver on port 53 spelled with a leading zero' do
+        let(:properties) { stub_properties.merge('recursors' => ['127.0.0.53:053'], 'systemd_resolved' => {'routing_domains' => ['bosh']}) }
+
+        it 'fails to render' do
+          expect { rendered }.to raise_error(/need disable_recursors: true/)
+        end
+      end
+
+      context 'with the stub resolver excluded as an IPv4-mapped address with a port, which the server keeps verbatim' do
+        let(:properties) { stub_properties.merge('recursors' => ['127.0.0.53'], 'excluded_recursors' => ['[::ffff:127.0.0.53]:53'], 'systemd_resolved' => {'routing_domains' => ['bosh']}) }
+
+        it 'fails to render' do
+          expect { rendered }.to raise_error(/need disable_recursors: true/)
+        end
+      end
+
       context 'without routing domains or alias suffixes' do
         let(:properties) { stub_properties }
 
@@ -249,6 +273,14 @@ describe 'bosh-dns' do
 
       context 'with the stub resolver as an explicit recursor and excluded' do
         let(:properties) { stub_properties.merge('recursors' => ['127.0.0.53'], 'excluded_recursors' => ['127.0.0.53:53']) }
+
+        it 'renders' do
+          expect(rendered['systemd_resolved_routing_domains']).to eq(['bosh'])
+        end
+      end
+
+      context 'with the stub resolver excluded as a bare IPv4-mapped address, which the server reads as 127.0.0.53:53' do
+        let(:properties) { stub_properties.merge('recursors' => ['127.0.0.53'], 'excluded_recursors' => ['::ffff:127.0.0.53']) }
 
         it 'renders' do
           expect(rendered['systemd_resolved_routing_domains']).to eq(['bosh'])

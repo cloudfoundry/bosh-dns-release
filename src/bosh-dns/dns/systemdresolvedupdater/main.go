@@ -235,7 +235,9 @@ func forwardsToStubResolver(cfg config.Config, recursorReader config.RecursorRea
 
 // stubResolver reports which systemd-resolved stub address a recursor names,
 // where the recursor is an address with an optional port that defaults to 53.
-// It returns false for any other address or port.
+// It returns false for any other address or port. The port is compared by its
+// resolved number, not its spelling, because the server dials the recursor and
+// Go reads a port such as "053" as 53.
 func stubResolver(recursor string) (string, bool) {
 	host, port, err := net.SplitHostPort(recursor)
 	if err != nil {
@@ -243,7 +245,7 @@ func stubResolver(recursor string) (string, bool) {
 	}
 
 	ip := net.ParseIP(host)
-	if ip == nil || port != "53" {
+	if ip == nil || !isDNSPort(port) {
 		return "", false
 	}
 
@@ -254,6 +256,15 @@ func stubResolver(recursor string) (string, bool) {
 	}
 
 	return "", false
+}
+
+// isDNSPort reports whether the port resolves to 53. It uses the same lookup
+// the server's dialer does, so a numeric spelling such as "053" and a service
+// name such as "domain" both count, and the stub is not missed when a recursor
+// names port 53 in one of those forms.
+func isDNSPort(port string) bool {
+	n, err := net.LookupPort("udp", port)
+	return err == nil && n == 53
 }
 
 // systemdResolvedDomains replaces each name with the longest routing domain
