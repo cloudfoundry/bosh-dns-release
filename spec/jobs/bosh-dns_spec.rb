@@ -211,6 +211,22 @@ describe 'bosh-dns' do
         end
       end
 
+      context 'with the stub resolver on the domain service port' do
+        let(:properties) { stub_properties.merge('recursors' => ['127.0.0.53:domain'], 'systemd_resolved' => {'routing_domains' => ['bosh']}) }
+
+        it 'fails to render' do
+          expect { rendered }.to raise_error(/need disable_recursors: true/)
+        end
+      end
+
+      context 'with a recursor given by hostname, which could resolve to the stub' do
+        let(:properties) { stub_properties.merge('recursors' => ['upstream.example.com:53'], 'systemd_resolved' => {'routing_domains' => ['bosh']}) }
+
+        it 'fails to render' do
+          expect { rendered }.to raise_error(/need disable_recursors: true/)
+        end
+      end
+
       context 'with the stub resolver excluded as an IPv4-mapped address with a port, which the server keeps verbatim' do
         let(:properties) { stub_properties.merge('recursors' => ['127.0.0.53'], 'excluded_recursors' => ['[::ffff:127.0.0.53]:53'], 'systemd_resolved' => {'routing_domains' => ['bosh']}) }
 
@@ -281,6 +297,22 @@ describe 'bosh-dns' do
 
       context 'with the stub resolver excluded as a bare IPv4-mapped address, which the server reads as 127.0.0.53:53' do
         let(:properties) { stub_properties.merge('recursors' => ['127.0.0.53'], 'excluded_recursors' => ['::ffff:127.0.0.53']) }
+
+        it 'renders' do
+          expect(rendered['systemd_resolved_routing_domains']).to eq(['bosh'])
+        end
+      end
+
+      context 'with a bare IPv6 recursor that is not a stub' do
+        let(:properties) { stub_properties.merge('recursors' => ['2001:db8::1']) }
+
+        it 'renders' do
+          expect(rendered['systemd_resolved_routing_domains']).to eq(['bosh'])
+        end
+      end
+
+      context 'with a bracketed IPv6 recursor that is not a stub' do
+        let(:properties) { stub_properties.merge('recursors' => ['[2001:db8::1]:53']) }
 
         it 'renders' do
           expect(rendered['systemd_resolved_routing_domains']).to eq(['bosh'])
