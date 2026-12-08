@@ -228,9 +228,26 @@ func forwardsToStubResolver(cfg config.Config, recursorReader config.RecursorRea
 		if _, ok := stubResolver(recursor); ok {
 			return true, nil
 		}
+		if !isIPLiteralRecursor(recursor) {
+			// A recursor named by a hostname could resolve to a stub address,
+			// and the server dials it by name. We can't tell from here, so we
+			// treat it as if it might forward to the stub.
+			return true, nil
+		}
 	}
 
 	return false, nil
+}
+
+// isIPLiteralRecursor reports whether the recursor's host is a literal IP
+// address. A recursor whose host is a name could resolve to a stub address, so
+// the caller treats one as possibly forwarding to the stub.
+func isIPLiteralRecursor(recursor string) bool {
+	host, _, err := net.SplitHostPort(recursor)
+	if err != nil {
+		host = recursor
+	}
+	return net.ParseIP(host) != nil
 }
 
 // stubResolver reports which systemd-resolved stub address a recursor names,
