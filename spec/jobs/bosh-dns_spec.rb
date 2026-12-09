@@ -318,6 +318,14 @@ describe 'bosh-dns' do
           expect(rendered['systemd_resolved_routing_domains']).to eq(['bosh'])
         end
       end
+
+      context 'with a zone-scoped IPv6 recursor that is not a stub' do
+        let(:properties) { stub_properties.merge('recursors' => ['[fe80::1%eth0]:53']) }
+
+        it 'renders' do
+          expect(rendered['systemd_resolved_routing_domains']).to eq(['bosh'])
+        end
+      end
     end
 
     context 'when configure_systemd_resolved is false and recursors come from the system resolver' do

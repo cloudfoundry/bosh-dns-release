@@ -93,6 +93,7 @@
       elsif addr.count(':') == 1 then addr.split(':', 2).first
       else addr
       end
+    host = host.sub(/%.*\z/, '') # drop an IPv6 zone id that older IPAddr rejects
     begin
       IPAddr.new(host)
       true

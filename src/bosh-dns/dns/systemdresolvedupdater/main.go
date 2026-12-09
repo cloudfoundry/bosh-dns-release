@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"time"
@@ -241,13 +242,16 @@ func forwardsToStubResolver(cfg config.Config, recursorReader config.RecursorRea
 
 // isIPLiteralRecursor reports whether the recursor's host is a literal IP
 // address. A recursor whose host is a name could resolve to a stub address, so
-// the caller treats one as possibly forwarding to the stub.
+// the caller treats one as possibly forwarding to the stub. It uses net/netip,
+// which accepts a zone-scoped literal such as fe80::1%eth0 that net.ParseIP
+// rejects.
 func isIPLiteralRecursor(recursor string) bool {
 	host, _, err := net.SplitHostPort(recursor)
 	if err != nil {
 		host = recursor
 	}
-	return net.ParseIP(host) != nil
+	_, err = netip.ParseAddr(host)
+	return err == nil
 }
 
 // stubResolver reports which systemd-resolved stub address a recursor names,
