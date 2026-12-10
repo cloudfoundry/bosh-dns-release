@@ -311,11 +311,14 @@ func systemdResolvedDomains(handlerDomains []string, recordSet *records.RecordSe
 		domain, matched := routingDomainFor(domain, routingDomains)
 		registered = registered || matched
 
-		if seen[domain] {
+		// Dedupe by canonical name so two spellings of one DNS domain, such as
+		// a handler domain "BOSH" and a record domain "bosh.", count once.
+		key := dns.CanonicalName(domain)
+		if seen[key] {
 			continue
 		}
 
-		seen[domain] = true
+		seen[key] = true
 		uniqueDomains = append(uniqueDomains, domain)
 	}
 

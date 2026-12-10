@@ -195,6 +195,20 @@ var _ = Describe("systemd-resolved domains", func() {
 				}))
 			})
 
+			It("dedupes names that differ only by case or a trailing dot", func() {
+				domains, _ := systemdResolvedDomains(
+					[]string{"BOSH", "bosh.", "bosh"},
+					newRecordSet(aliases.NewConfig()),
+					aliases.NewSuffixes(),
+					nil,
+					[]string{"unrelated."},
+				)
+
+				Expect(domains).To(ContainElement("BOSH"))
+				Expect(domains).ToNot(ContainElement("bosh."))
+				Expect(domains).ToNot(ContainElement("bosh"))
+			})
+
 			DescribeTable("uses the longest routing domain a name sits under, whatever the order",
 				func(routingDomains []string) {
 					recordSet := newRecordSet(mustNewConfigFromMap(map[string][]string{
