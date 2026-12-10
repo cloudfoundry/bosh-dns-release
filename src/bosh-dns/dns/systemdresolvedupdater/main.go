@@ -29,7 +29,7 @@ const logTag = "SystemdResolvedUpdater"
 // maxLinkDomains is the most domains systemd-resolved accepts on one link.
 const maxLinkDomains = 256
 
-var systemdResolvedStubs = []net.IP{net.IPv4(127, 0, 0, 53), net.IPv4(127, 0, 0, 54)}
+var systemdResolvedStubs = []netip.Addr{netip.MustParseAddr("127.0.0.53"), netip.MustParseAddr("127.0.0.54")}
 
 // main loads the bosh-dns configuration, the records, and the handlers, and
 // then updates the systemd-resolved domains. It exits with a fatal log when
@@ -258,20 +258,23 @@ func isIPLiteralRecursor(recursor string) bool {
 // where the recursor is an address with an optional port that defaults to 53.
 // It returns false for any other address or port. The port is compared by its
 // resolved number, not its spelling, because the server dials the recursor and
-// Go reads a port such as "053" as 53.
+// Go reads a port such as "053" as 53. The host is unmapped and its zone is
+// dropped, so a stub written as an IPv4-mapped or zone-scoped form, such as
+// [::ffff:127.0.0.53%lo]:53 which Go dials as 127.0.0.53, is still recognised.
 func stubResolver(recursor string) (string, bool) {
 	host, port, err := net.SplitHostPort(recursor)
 	if err != nil {
 		host, port = recursor, "53"
 	}
 
-	ip := net.ParseIP(host)
-	if ip == nil || !isDNSPort(port) {
+	addr, err := netip.ParseAddr(host)
+	if err != nil || !isDNSPort(port) {
 		return "", false
 	}
 
+	addr = addr.Unmap().WithZone("")
 	for _, stub := range systemdResolvedStubs {
-		if ip.Equal(stub) {
+		if addr == stub {
 			return stub.String(), true
 		}
 	}

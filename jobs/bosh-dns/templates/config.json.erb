@@ -116,6 +116,7 @@
       host, port = addr, '53'
     end
     next nil unless dns_port.call(port) == 53
+    host = host.sub(/%.*\z/, '') # drop an IPv6 zone id that older IPAddr rejects
     begin
       ip = IPAddr.new(host).native
     rescue IPAddr::Error

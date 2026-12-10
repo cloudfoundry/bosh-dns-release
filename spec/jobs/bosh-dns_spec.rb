@@ -227,6 +227,14 @@ describe 'bosh-dns' do
         end
       end
 
+      context 'with the stub resolver as a zone-scoped IPv4-mapped recursor, which Go dials as 127.0.0.53' do
+        let(:properties) { stub_properties.merge('recursors' => ['[::ffff:127.0.0.53%eth0]:53'], 'systemd_resolved' => {'routing_domains' => ['bosh']}) }
+
+        it 'fails to render' do
+          expect { rendered }.to raise_error(/need disable_recursors: true/)
+        end
+      end
+
       context 'with the stub resolver excluded as an IPv4-mapped address with a port, which the server keeps verbatim' do
         let(:properties) { stub_properties.merge('recursors' => ['127.0.0.53'], 'excluded_recursors' => ['[::ffff:127.0.0.53]:53'], 'systemd_resolved' => {'routing_domains' => ['bosh']}) }
 

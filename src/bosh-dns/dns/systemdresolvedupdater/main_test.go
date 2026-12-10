@@ -746,6 +746,7 @@ var _ = Describe("systemd-resolved domains", func() {
 			Entry("a recursor named by a hostname, which could resolve to a stub", false, []string{"upstream.example.com:53"}, nil, nil, true),
 			Entry("a hostname read from resolv.conf", false, nil, []string{"upstream.example.com:53"}, nil, true),
 			Entry("a zone-scoped IPv6 literal that is not a stub", false, []string{"[fe80::1%eth0]:53"}, nil, nil, false),
+			Entry("the stub as a zone-scoped IPv4-mapped address, which Go dials as 127.0.0.53", false, []string{"[::ffff:127.0.0.53%lo]:53"}, nil, nil, true),
 			Entry("the stub as an IPv4-mapped address", false, []string{"[::ffff:127.0.0.53]:53"}, nil, nil, true),
 			Entry("an explicit stub excluded", false, []string{"127.0.0.53"}, nil, []string{"127.0.0.53:53"}, false),
 			Entry("the other stub excluded", false, []string{"127.0.0.53:53"}, nil, []string{"127.0.0.54:53"}, true),
