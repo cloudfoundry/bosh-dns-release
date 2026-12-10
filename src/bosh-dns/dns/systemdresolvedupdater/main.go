@@ -226,32 +226,29 @@ func forwardsToStubResolver(cfg config.Config, recursorReader config.RecursorRea
 	}
 
 	for _, recursor := range cfg.Recursors {
+		host, port, splitErr := net.SplitHostPort(recursor)
+		if splitErr != nil {
+			host, port = recursor, "53"
+		}
+
+		// The stub listens on port 53, so a recursor on any other port cannot
+		// be it, whatever its host resolves to.
+		if !isDNSPort(port) {
+			continue
+		}
+
 		if _, ok := stubResolver(recursor); ok {
 			return true, nil
 		}
-		if !isIPLiteralRecursor(recursor) {
-			// A recursor named by a hostname could resolve to a stub address,
-			// and the server dials it by name. We can't tell from here, so we
-			// treat it as if it might forward to the stub.
+		if _, parseErr := netip.ParseAddr(host); parseErr != nil {
+			// The host is not a literal IP, so it is a name that could resolve
+			// to a stub address, and the server dials it by name. We can't tell
+			// from here, so we treat it as if it might forward to the stub.
 			return true, nil
 		}
 	}
 
 	return false, nil
-}
-
-// isIPLiteralRecursor reports whether the recursor's host is a literal IP
-// address. A recursor whose host is a name could resolve to a stub address, so
-// the caller treats one as possibly forwarding to the stub. It uses net/netip,
-// which accepts a zone-scoped literal such as fe80::1%eth0 that net.ParseIP
-// rejects.
-func isIPLiteralRecursor(recursor string) bool {
-	host, _, err := net.SplitHostPort(recursor)
-	if err != nil {
-		host = recursor
-	}
-	_, err = netip.ParseAddr(host)
-	return err == nil
 }
 
 // stubResolver reports which systemd-resolved stub address a recursor names,

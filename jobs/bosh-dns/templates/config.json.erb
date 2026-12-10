@@ -86,13 +86,20 @@
   # mirroring net.ParseIP. A recursor named by a hostname could resolve to a stub
   # address, and the template cannot resolve it, so the caller treats one as
   # possibly forwarding to the stub.
+  # split_recursor returns [host, port] the way net.SplitHostPort does, with a
+  # default port of 53. It returns [nil, nil] for a bracketed address with no
+  # port, which net.ParseIP would reject.
+  split_recursor = lambda do |addr|
+    if addr =~ /\A\[(.+)\]:([^:]*)\z/ then [Regexp.last_match(1), Regexp.last_match(2)]
+    elsif addr =~ /\A\[.+\]\z/ then [nil, nil]
+    elsif addr.count(':') == 1 then addr.split(':', 2)
+    else [addr, '53']
+    end
+  end
+
   host_is_ip = lambda do |addr|
-    host =
-      if addr =~ /\A\[(.+)\]:[^:]*\z/ then Regexp.last_match(1)
-      elsif addr =~ /\A\[(.+)\]\z/ then Regexp.last_match(1)
-      elsif addr.count(':') == 1 then addr.split(':', 2).first
-      else addr
-      end
+    host, = split_recursor.call(addr)
+    next false if host.nil?
     host = host.sub(/%.*\z/, '') # drop an IPv6 zone id that older IPAddr rejects
     begin
       IPAddr.new(host)
@@ -102,19 +109,19 @@
     end
   end
 
+  # recursor_on_dns_port reports whether the recursor's port resolves to 53. The
+  # stub listens on 53, so a recursor on any other port cannot be it.
+  recursor_on_dns_port = lambda do |addr|
+    _, port = split_recursor.call(addr)
+    !port.nil? && dns_port.call(port) == 53
+  end
+
   # stub_on_port_53 mirrors stubResolver: it returns the stub address a normalised
   # recursor names on port 53, or nil for anything else. Like Go's net, it reads a
   # port such as "053" or the "domain" service name as 53.
   stub_on_port_53 = lambda do |addr|
-    if addr =~ /\A\[(.+)\]:([^:]*)\z/
-      host, port = Regexp.last_match(1), Regexp.last_match(2)
-    elsif addr =~ /\A\[.+\]\z/ # bracketed without a port: net.ParseIP fails
-      next nil
-    elsif addr.count(':') == 1
-      host, port = addr.split(':', 2)
-    else
-      host, port = addr, '53'
-    end
+    host, port = split_recursor.call(addr)
+    next nil if host.nil?
     next nil unless dns_port.call(port) == 53
     host = host.sub(/%.*\z/, '') # drop an IPv6 zone id that older IPAddr rejects
     begin
@@ -129,8 +136,10 @@
   candidates = recursors.empty? ? %w[127.0.0.53:53 127.0.0.54:53] : recursors.map(&append_dns_port)
   candidates -= p('excluded_recursors').map(&append_dns_port)
   # A recursor may forward to the stub when it names a stub address on port 53, or
-  # when its host is not a literal IP, since a name could resolve to a stub.
-  may_reach_stub = candidates.any? { |addr| !host_is_ip.call(addr) || stub_on_port_53.call(addr) }
+  # when its host is a name on port 53, since that name could resolve to a stub.
+  may_reach_stub = candidates.any? do |addr|
+    stub_on_port_53.call(addr) || (!host_is_ip.call(addr) && recursor_on_dns_port.call(addr))
+  end
   if p('configure_systemd_resolved') && !p('disable_recursors') && may_reach_stub &&
      (!routing_domains.empty? || !alias_suffixes.empty?)
     raise 'systemd_resolved.routing_domains and alias_suffixes need disable_recursors: true, or recursors that do not ' \

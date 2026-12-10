@@ -334,6 +334,14 @@ describe 'bosh-dns' do
           expect(rendered['systemd_resolved_routing_domains']).to eq(['bosh'])
         end
       end
+
+      context 'with a hostname recursor on a non-53 port, which cannot be the stub' do
+        let(:properties) { stub_properties.merge('recursors' => ['upstream.example.com:5353']) }
+
+        it 'renders' do
+          expect(rendered['systemd_resolved_routing_domains']).to eq(['bosh'])
+        end
+      end
     end
 
     context 'when configure_systemd_resolved is false and recursors come from the system resolver' do
