@@ -294,7 +294,15 @@ func (r *RecordSet) SystemdResolvedDomains(suffixes aliases.Suffixes) ([]string,
 		}
 	}
 
-	aliasHosts := r.mergedAliasList.SuffixedAliasHosts(applicable)
+	// When no suffix applies, the cached AliasHosts is the same result without
+	// the O(n^2) top-level-host scan that SuffixedAliasHosts runs, which matters
+	// on the default path for a deployment with many sibling aliases.
+	var aliasHosts []string
+	if applicable.IsEmpty() {
+		aliasHosts = r.mergedAliasList.AliasHosts()
+	} else {
+		aliasHosts = r.mergedAliasList.SuffixedAliasHosts(applicable)
+	}
 
 	domains := make([]string, 0, len(r.domains)+len(aliasHosts))
 	domains = append(domains, r.domains...)
