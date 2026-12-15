@@ -1,3 +1,158 @@
+<%
+  require 'ipaddr'
+  require 'socket'
+
+  # The systemd-resolved updater applies the same rules. Both are tested against
+  # src/bosh-dns/dns/server/aliases/testdata/domain_corpus.json.
+  canonical_domain = lambda do |label, raw|
+    raise "#{label}: not a string" unless raw.is_a?(String)
+    error = if raw.empty? then 'empty domain'
+            elsif !raw.ascii_only? then 'only ASCII characters are allowed'
+            elsif raw =~ /\s/ then 'whitespace is not allowed'
+            elsif raw.start_with?('~') then 'write it without the ~ prefix'
+            elsif raw.include?('*') then 'wildcards are not allowed'
+            elsif raw.chomp('.').empty? then 'the root domain is not allowed'
+            elsif raw.chomp('.').length > 253 ||
+                  !raw.downcase.chomp('.').split('.', -1).all? { |l| l =~ /\A[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\z/ }
+              'not a valid domain name'
+            end
+    raise "#{label}: #{error}" if error
+    raw.downcase.chomp('.') + '.'
+  end
+
+  routing_domains = p('systemd_resolved.routing_domains')
+  raise 'systemd_resolved.routing_domains must be an array' unless routing_domains.is_a?(Array)
+  routing_domains.each { |d| canonical_domain.call("systemd_resolved.routing_domains entry #{d.inspect}", d) }
+
+  alias_suffixes = p('alias_suffixes')
+  raise 'alias_suffixes must be a hash of alias to domain' unless alias_suffixes.is_a?(Hash)
+  suffix_by_alias = {}
+  alias_suffixes.keys.sort.each do |raw_alias|
+    entry = "alias_suffixes entry #{raw_alias.inspect}"
+    raise "#{entry}: empty alias" if raw_alias.empty?
+    suffix = canonical_domain.call("#{entry}: suffix #{alias_suffixes[raw_alias].inspect}", alias_suffixes[raw_alias])
+    key = [raw_alias.start_with?('_.'), canonical_domain.call("#{entry}: invalid alias", raw_alias.delete_prefix('_.'))]
+    unless key[1] == suffix || key[1].end_with?(".#{suffix}")
+      raise "#{entry}: suffix #{suffix.inspect} is not the alias or a parent of it"
+    end
+    if suffix_by_alias.fetch(key, suffix) != suffix
+      raise "#{entry}: the alias already has the suffix #{suffix_by_alias[key].inspect}"
+    end
+    suffix_by_alias[key] = suffix
+  end
+
+  # bosh-dns forwards to the systemd-resolved stub resolver when a recursor names
+  # it, or when recursors is empty and bosh-dns reads either stub address from
+  # resolv.conf. The systemd-resolved updater makes the same judgement at runtime
+  # (src/bosh-dns/dns/systemdresolvedupdater/main.go, forwardsToStubResolver), and
+  # the two must agree, so this mirrors the server: a recursor is normalised the
+  # way config.AppendDefaultDNSPortIfMissing normalises it, excluded_recursors are
+  # removed by an exact string match on those normalised forms, and a leftover
+  # recursor names a stub when its address is 127.0.0.53 or 127.0.0.54 and its
+  # port resolves to 53. The template can't read resolv.conf, so it treats an
+  # empty recursors as both stubs and passes only when excluded_recursors removes
+  # both.
+  stub_ips = %w[127.0.0.53 127.0.0.54].map { |s| IPAddr.new(s) }
+
+  # append_dns_port mirrors config.AppendDefaultDNSPortIfMissing: an address that
+  # already carries a port is kept verbatim, and a bare address is parsed and
+  # rejoined with :53, which folds an IPv4-mapped form to its IPv4 string and
+  # brackets an IPv6 literal the way net.JoinHostPort does.
+  append_dns_port = lambda do |raw|
+    addr = raw.to_s
+    return addr if addr =~ /\A\[.+\]:[^:]*\z/ # [host]:port
+    return addr if addr.count(':') == 1       # host:port
+    begin
+      ip = IPAddr.new(addr).native
+      ip.ipv6? ? "[#{ip}]:53" : "#{ip}:53"
+    rescue IPAddr::Error
+      addr
+    end
+  end
+
+  # dns_port resolves a port the way Go's net.LookupPort does when the server
+  # dials a recursor: a decimal number (leading zeros allowed) or a service name
+  # from /etc/services such as "domain". It returns nil for anything else.
+  dns_port = lambda do |port|
+    next port.to_i if port =~ /\A\d+\z/
+    begin
+      Socket.getservbyname(port, 'udp')
+    rescue SocketError
+      nil
+    end
+  end
+
+  # host_is_ip reports whether the recursor's host is a literal IP address,
+  # mirroring net.ParseIP. A recursor named by a hostname could resolve to a stub
+  # address, and the template cannot resolve it, so the caller treats one as
+  # possibly forwarding to the stub.
+  # split_recursor returns [host, port] the way net.SplitHostPort does, with a
+  # default port of 53. It returns [nil, nil] for a bracketed address with no
+  # port, which net.ParseIP would reject.
+  split_recursor = lambda do |addr|
+    if addr =~ /\A\[(.+)\]:([^:]*)\z/ then [Regexp.last_match(1), Regexp.last_match(2)]
+    elsif addr =~ /\A\[.+\]\z/ then [nil, nil]
+    elsif addr.count(':') == 1 then addr.split(':', 2)
+    else [addr, '53']
+    end
+  end
+
+  host_is_ip = lambda do |addr|
+    host, = split_recursor.call(addr)
+    next false if host.nil?
+    host = host.sub(/%.*\z/, '') # drop an IPv6 zone id that older IPAddr rejects
+    begin
+      IPAddr.new(host)
+      true
+    rescue IPAddr::Error
+      false
+    end
+  end
+
+  # recursor_on_dns_port reports whether the recursor's port resolves to 53. The
+  # stub listens on 53, so a recursor on any other port cannot be it.
+  recursor_on_dns_port = lambda do |addr|
+    _, port = split_recursor.call(addr)
+    !port.nil? && dns_port.call(port) == 53
+  end
+
+  # stub_on_port_53 mirrors stubResolver: it returns the stub address a normalised
+  # recursor names on port 53, or nil for anything else. Like Go's net, it reads a
+  # port such as "053" or the "domain" service name as 53.
+  stub_on_port_53 = lambda do |addr|
+    host, port = split_recursor.call(addr)
+    next nil if host.nil?
+    next nil unless dns_port.call(port) == 53
+    host = host.sub(/%.*\z/, '') # drop an IPv6 zone id that older IPAddr rejects
+    begin
+      ip = IPAddr.new(host).native
+    rescue IPAddr::Error
+      next nil
+    end
+    stub_ips.any? { |stub| stub == ip } ? ip.to_s : nil
+  end
+
+  recursors = p('recursors')
+  candidates = recursors.empty? ? %w[127.0.0.53:53 127.0.0.54:53] : recursors.map(&append_dns_port)
+  candidates -= p('excluded_recursors').map(&append_dns_port)
+  # A recursor may forward to the stub when it names a stub address on port 53, or
+  # when its host is a name on port 53, since that name could resolve to a stub.
+  may_reach_stub = candidates.any? do |addr|
+    stub_on_port_53.call(addr) || (!host_is_ip.call(addr) && recursor_on_dns_port.call(addr))
+  end
+  if p('configure_systemd_resolved') && !p('disable_recursors') && may_reach_stub &&
+     (!routing_domains.empty? || !alias_suffixes.empty?)
+    raise 'systemd_resolved.routing_domains and alias_suffixes need disable_recursors: true, or recursors that do not ' \
+          'include the systemd-resolved stub resolver, when configure_systemd_resolved is true. A recursor given by ' \
+          'hostname cannot be checked and counts as the stub. Otherwise a name in those domains that bosh-dns cannot ' \
+          'answer loops between bosh-dns and systemd-resolved.'
+  end
+
+  # Written only when set, so that config.json is unchanged when they are not.
+  optional_config = {}
+  optional_config[:systemd_resolved_routing_domains] = routing_domains unless routing_domains.empty?
+  if_p('alias_suffix_files_glob') { |glob| optional_config[:alias_suffix_files_glob] = glob }
+-%>
 <%=
 {
   address: p('address'),
@@ -51,5 +206,5 @@
     },
     tags: p('logging.tags')
   }
-}.to_json
+}.merge(optional_config).to_json
 %>
