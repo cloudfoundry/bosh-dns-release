@@ -1,5 +1,7 @@
 ---
 name: bosh-dns
+schema_version: "2.0"
+supervisor: bpm
 
 templates:
   aliases.json.erb: dns/aliases.json
@@ -14,6 +16,7 @@ templates:
   is-system-resolver.erb: bin/is-system-resolver
   post-start.erb: bin/post-start
   pre-start.erb: bin/pre-start
+  ready_check.erb: bin/ready_check
   wait.erb: bin/wait
 
   certs/health/client.crt.erb:    config/certs/health/client.crt
