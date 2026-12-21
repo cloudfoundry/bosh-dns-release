@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -381,7 +382,11 @@ var _ = Describe("systemd-resolved domains", func() {
 	})
 
 	Describe("domainsFromConfig", func() {
-		const ownSuffixFile = "/var/vcap/jobs/bosh-dns/dns/alias_suffixes.json"
+		jobsDir := filepath.FromSlash("/var/vcap/jobs")
+		suffixFile := func(job string) string {
+			return filepath.Join(jobsDir, job, "dns", "alias_suffixes.json")
+		}
+		ownSuffixFile := suffixFile("bosh-dns")
 
 		var (
 			cfg            config.Config
@@ -402,10 +407,10 @@ var _ = Describe("systemd-resolved domains", func() {
 		}
 
 		writeSuffixFile := func(job string, contents string) {
-			file := fmt.Sprintf("/var/vcap/jobs/%s/dns/alias_suffixes.json", job)
+			file := suffixFile(job)
 			Expect(fs.WriteFileString(file, contents)).To(Succeed())
 			suffixFiles = append(suffixFiles, file)
-			fs.SetGlob("/var/vcap/jobs/*/dns/alias_suffixes.json", suffixFiles)
+			fs.SetGlob(suffixFile("*"), suffixFiles)
 		}
 
 		BeforeEach(func() {
@@ -418,7 +423,7 @@ var _ = Describe("systemd-resolved domains", func() {
 			cfg.ConfigureSystemdResolved = true
 			cfg.DisableRecursors = true
 			cfg.UpcheckDomains = upcheckDomains
-			cfg.JobsDir = "/var/vcap/jobs"
+			cfg.JobsDir = jobsDir
 			Expect(fs.WriteFileString(ownSuffixFile, `{}`)).To(Succeed())
 		})
 
@@ -496,7 +501,7 @@ var _ = Describe("systemd-resolved domains", func() {
 			})
 
 			It("logs and skips an alias suffix file it cannot read", func() {
-				fs.RegisterReadFileError("/var/vcap/jobs/a/dns/alias_suffixes.json", errors.New("permission denied"))
+				fs.RegisterReadFileError(suffixFile("a"), errors.New("permission denied"))
 
 				domains := domainsFromConfig(cfg, ownSuffixFile, handlerDomains, recordSet, fs, recursorReader, fakeLogger)
 
@@ -508,12 +513,12 @@ var _ = Describe("systemd-resolved domains", func() {
 					"bosh-dns.",
 				}))
 				Expect(warnings()).To(ConsistOf(
-					"Ignoring alias suffix file /var/vcap/jobs/a/dns/alias_suffixes.json: could not be read: permission denied",
+					"Ignoring alias suffix file " + suffixFile("a") + ": could not be read: permission denied",
 				))
 			})
 
 			It("lets the bosh-dns job's own alias_suffixes win over another job's file", func() {
-				Expect(fs.WriteFileString("/var/vcap/jobs/a/dns/alias_suffixes.json", `{"a.service.cf.internal": "service.cf.internal"}`)).To(Succeed())
+				Expect(fs.WriteFileString(suffixFile("a"), `{"a.service.cf.internal": "service.cf.internal"}`)).To(Succeed())
 				Expect(fs.WriteFileString(ownSuffixFile, `{"a.service.cf.internal": "a.service.cf.internal"}`)).To(Succeed())
 
 				domains := domainsFromConfig(cfg, ownSuffixFile, handlerDomains, recordSet, fs, recursorReader, fakeLogger)
@@ -855,7 +860,8 @@ var _ = Describe("systemd-resolved domains", func() {
 
 	Describe("ownAliasSuffixFile", func() {
 		It("returns the alias suffix file of the job that the config file belongs to", func() {
-			Expect(ownAliasSuffixFile("/var/vcap/jobs/bosh-dns/config/config.json")).To(Equal("/var/vcap/jobs/bosh-dns/dns/alias_suffixes.json"))
+			configPath := filepath.FromSlash("/var/vcap/jobs/bosh-dns/config/config.json")
+			Expect(ownAliasSuffixFile(configPath)).To(Equal(filepath.FromSlash("/var/vcap/jobs/bosh-dns/dns/alias_suffixes.json")))
 		})
 	})
 })
