@@ -3,7 +3,7 @@ on:
   push:
   pull_request:
 jobs:
-  lint:
+  go:
     strategy:
       fail-fast: false
       matrix:
@@ -18,7 +18,7 @@ jobs:
         exclude:
           - { os: macos-latest, goarch: arm64 }
           - { os: windows-latest, goarch: arm64 }
-    name: lint_${{ matrix.component.name }} (${{ matrix.os }}${{ matrix.goarch != 'native' && format(', {0}', matrix.goarch) || '' }})
+    name: ${{ matrix.component.name }} (${{ matrix.os }}${{ matrix.goarch != 'native' && format(', {0}', matrix.goarch) || '' }})
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -37,3 +37,9 @@ jobs:
           GOARCH: ${{ matrix.goarch != 'native' && matrix.goarch || '' }}
           CGO_ENABLED: "0"
         run: go build ./...
+      - name: test
+        # macOS lacks the 127.0.0.x loopback aliases the dns specs listen on.
+        if: matrix.component.name == 'bosh_dns' && matrix.goarch == 'native' && runner.os != 'macOS'
+        working-directory: ${{ matrix.component.dir }}
+        shell: bash
+        run: ../../scripts/ginkgo -p -r dns healthcheck
