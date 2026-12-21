@@ -1575,7 +1575,7 @@ var _ = Describe("main", func() {
 		)
 
 		It("will timeout after the recursor_timeout has been reached", func() {
-			l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 9000+GinkgoParallelProcess()))
+			l, err := net.Listen("tcp", "127.0.0.1:0")
 			Expect(err).NotTo(HaveOccurred())
 			defer l.Close() //nolint:errcheck
 
@@ -1627,11 +1627,7 @@ var _ = Describe("main", func() {
 
 		It("logs the recursor used to resolve", func() {
 			var err error
-
-			recursorAddress := os.Getenv("BOSH_DNS_RECURSOR_ADDRESS")
-			if recursorAddress == "" {
-				recursorAddress = "169.254.169.254"
-			}
+			recursorAddress := startEmptyRecursor()
 
 			cfg := config.NewDefaultConfig()
 			cfg.Address = listenAddress
@@ -1661,7 +1657,7 @@ var _ = Describe("main", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(r.Rcode).To(Equal(dns.RcodeSuccess))
 
-			Eventually(session.Out).Should(gbytes.Say(`\[ForwardHandler\].*handlers\.ForwardHandler Request id=\d+ qtype=\[ANY\] qname=\[` + casedQname + `\] rcode=NOERROR ancount=\d+ recursor=` + recursorAddress + `:53\ time=\d+ns`))
+			Eventually(session.Out).Should(gbytes.Say(`\[ForwardHandler\].*handlers\.ForwardHandler Request id=\d+ qtype=\[ANY\] qname=\[` + casedQname + `\] rcode=NOERROR ancount=\d+ recursor=` + recursorAddress + `\ time=\d+ns`))
 			Consistently(session.Out).ShouldNot(gbytes.Say(`\[RequestLoggerHandler\].*handlers\.ForwardHandler Request id=\d+ qtype=\[ANY\] qname=\[` + casedQname + `\] rcode=NOERROR ancount=\d+ time=\d+ns`))
 		})
 
@@ -1967,6 +1963,9 @@ var _ = Describe("main", func() {
 })
 
 func newCommandWithConfig(c config.Config) *exec.Cmd {
+	if len(c.Recursors) == 0 {
+		c.Recursors = []string{startEmptyRecursor()}
+	}
 	configContents, err := json.Marshal(c)
 	Expect(err).NotTo(HaveOccurred())
 
@@ -1977,6 +1976,21 @@ func newCommandWithConfig(c config.Config) *exec.Cmd {
 	Expect(err).NotTo(HaveOccurred())
 
 	return exec.Command(pathToServer, "--config", configFile.Name())
+}
+
+func startEmptyRecursor() string {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	Expect(err).NotTo(HaveOccurred())
+	DeferCleanup(pc.Close)
+
+	server := &dns.Server{PacketConn: pc, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
+		m := &dns.Msg{}
+		m.SetReply(r)
+		w.WriteMsg(m) //nolint:errcheck
+	})}
+	go server.ActivateAndServe() //nolint:errcheck
+
+	return pc.LocalAddr().String()
 }
 
 func newFakeHealthServer(ip, state string, groups map[string]string) *ghttp.Server {

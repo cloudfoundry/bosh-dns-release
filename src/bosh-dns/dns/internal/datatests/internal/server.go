@@ -38,6 +38,7 @@ func StartSampleServer() Server {
 
 	cfg := config.NewDefaultConfig()
 	cfg.Address = "127.0.0.1"
+	cfg.Recursors = []string{"169.254.169.254"}
 	cfg.Port = listenPort
 	cfg.RecordsFile = "records.json"
 	cfg.AliasFilesGlob = "aliases.json"

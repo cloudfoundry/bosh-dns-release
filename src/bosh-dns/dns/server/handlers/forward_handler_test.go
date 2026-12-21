@@ -302,9 +302,8 @@ var _ = Describe("ForwardHandler", func() {
 			Context("i/o timeout with retry", func() {
 				var (
 					requestMessage *dns.Msg
-					dnsServer1     string
-					dnsServer2     string
-					protocol       string
+					listen         net.PacketConn
+					fineListener   net.PacketConn
 					maxRetries     int
 					initialCall    int
 					recursors      []string
@@ -312,38 +311,34 @@ var _ = Describe("ForwardHandler", func() {
 				)
 
 				BeforeEach(func() {
-					suite, _ := GinkgoConfiguration()
+					var err error
+					listen, err = net.ListenPacket("udp", "127.0.0.1:0")
+					Expect(err).ToNot(HaveOccurred())
+					DeferCleanup(listen.Close)
 
-					port1 := 62000 + suite.ParallelProcess
-					port2 := port1 + suite.ParallelTotal
+					fineListener, err = net.ListenPacket("udp", "127.0.0.1:0")
+					Expect(err).ToNot(HaveOccurred())
+					DeferCleanup(fineListener.Close)
 
-					dnsServer1 = fmt.Sprintf("127.0.0.1:%d", port1)
-					dnsServer2 = fmt.Sprintf("127.0.0.1:%d", port2)
-					protocol = "udp"
 					maxRetries = 2
 					initialCall = 1
 
 					requestMessage = &dns.Msg{}
 					SetQuestion(requestMessage, nil, "example.com.", dns.TypeANY)
 					factory = handlers.NewExchangerFactory(1 * time.Second)
-					recursors = []string{dnsServer1, dnsServer2}
+					recursors = []string{listen.LocalAddr().String(), fineListener.LocalAddr().String()}
 				})
 
 				It("smart recursors with retry", func() {
 					pool := handlers.NewFailoverRecursorPool(recursors, config.SmartRecursorSelection, maxRetries, fakeLogger)
 					recursionHandler = handlers.NewForwardHandler(pool, factory, fakeClock, fakeLogger, fakeTruncater)
 
-					//create a fake dns endpoint that times out because of no response
-					listen, err := net.ListenPacket(protocol, dnsServer1)
-					Expect(err).ToNot(HaveOccurred())
-					defer listen.Close() //nolint:errcheck
-
 					readBytes1 := make([]byte, 1024)
 					var retryCalled int32 = 0
 					quit := make(chan struct{})
 					defer close(quit)
 
-					go func() {
+					go func(listen net.PacketConn) {
 						for {
 							select {
 							case <-quit:
@@ -354,15 +349,11 @@ var _ = Describe("ForwardHandler", func() {
 								atomic.AddInt32(&retryCalled, 1)
 							}
 						}
-					}()
-
-					fineListener, err := net.ListenPacket(protocol, dnsServer2)
-					Expect(err).ToNot(HaveOccurred())
-					defer fineListener.Close() //nolint:errcheck
+					}(listen)
 
 					readBytes2 := make([]byte, 1024)
 
-					go func() {
+					go func(fineListener net.PacketConn) {
 						for {
 							select {
 							case <-quit:
@@ -373,7 +364,7 @@ var _ = Describe("ForwardHandler", func() {
 								fineListener.WriteTo(readBytes2[:bl], addr)      //nolint:errcheck
 							}
 						}
-					}()
+					}(fineListener)
 
 					recursionHandler.ServeDNS(fakeWriter, requestMessage)
 					message := fakeWriter.WriteMsgArgsForCall(0)
@@ -385,17 +376,12 @@ var _ = Describe("ForwardHandler", func() {
 					pool := handlers.NewFailoverRecursorPool(recursors, config.SerialRecursorSelection, maxRetries, fakeLogger)
 					recursionHandler = handlers.NewForwardHandler(pool, factory, fakeClock, fakeLogger, fakeTruncater)
 
-					//create a fake dns endpoint that times out because of no response
-					listen, err := net.ListenPacket(protocol, dnsServer1)
-					Expect(err).ToNot(HaveOccurred())
-					defer listen.Close() //nolint:errcheck
-
 					readBytes1 := make([]byte, 1024)
 					var retryCalled int32 = 0
 					quit := make(chan struct{})
 					defer close(quit)
 
-					go func() {
+					go func(listen net.PacketConn) {
 						for {
 							select {
 							case <-quit:
@@ -406,16 +392,12 @@ var _ = Describe("ForwardHandler", func() {
 								atomic.AddInt32(&retryCalled, 1)
 							}
 						}
-					}()
-
-					fineListener, err := net.ListenPacket(protocol, dnsServer2)
-					Expect(err).ToNot(HaveOccurred())
-					defer fineListener.Close() //nolint:errcheck
+					}(listen)
 
 					Expect(fineListener.SetReadDeadline(time.Time{})).To(Succeed())
 					readBytes2 := make([]byte, 1024)
 
-					go func() {
+					go func(fineListener net.PacketConn) {
 						for {
 							select {
 							case <-quit:
@@ -426,7 +408,7 @@ var _ = Describe("ForwardHandler", func() {
 								fineListener.WriteTo(readBytes2[:bl], addr)      //nolint:errcheck
 							}
 						}
-					}()
+					}(fineListener)
 
 					recursionHandler.ServeDNS(fakeWriter, requestMessage)
 					message := fakeWriter.WriteMsgArgsForCall(0)
