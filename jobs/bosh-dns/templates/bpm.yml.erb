@@ -8,6 +8,11 @@ processes:
   - NET_BIND_SERVICE
   limits:
     open_files: 65536
+<% if spec.supervisor == "bpm" -%>
+  ready_check:
+    executable: /var/vcap/jobs/bosh-dns/bin/ready_check
+  ready_timeout: 5m
+<% end -%>
 <% if p('health.enabled') -%>
 - name: bosh-dns-health
   executable: /var/vcap/packages/bosh-dns/bin/bosh-dns-health

@@ -51,6 +51,9 @@ function create_network_interface() {
   resolvectl default-route bosh-dns no
 }
 
+<% if spec.supervisor == "bpm" && p('override_nameserver') -%>
+<% raise "override_nameserver is not supported when bosh-dns is supervised by bpm; use configure_systemd_resolved" -%>
+<% end -%>
 create_directories_and_chown_to_vcap
 start_logging
 
@@ -61,7 +64,13 @@ create_network_interface
 create_network_alias
 <% end -%>
 
-<% if p('use_bpm') -%>
+<% if spec.supervisor == "bpm" -%>
+# Other jobs' pre-start scripts wait for DNS (bin/wait), so bosh-dns starts its
+# own supervised job here. --force is needed because the instance can still be
+# marked stopped while pre-start runs; this script only runs when the Director
+# wants the instance started. Blocks until bin/ready_check passes.
+/var/vcap/bosh/bin/bosh-job-ctl start --force bosh-dns
+<% elsif p('use_bpm') -%>
 <% if p('health.enabled') -%>
 /var/vcap/jobs/bpm/bin/bpm start bosh-dns -p bosh-dns-health
 <% end -%>
