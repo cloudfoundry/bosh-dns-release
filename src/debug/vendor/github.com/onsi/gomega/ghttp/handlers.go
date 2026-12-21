@@ -6,11 +6,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
+	"mime"
 	"net/http"
+	"net/http/httputil"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/onsi/gomega"
 	. "github.com/onsi/gomega"
@@ -31,6 +36,20 @@ func NewGHTTPWithGomega(gomega Gomega) *GHTTPWithGomega {
 	}
 }
 
+// describe is the annotation for an assertion on req: the request's method and target, then the description.
+// The target is the request-target as received, so CONNECT and absolute-form requests show as they were sent;
+// a request that was not received over the wire falls back to its URL, and to the method alone without one.
+// The prefix is joined on after formatting, so a % in the query is never read as a verb.
+func describe(req *http.Request, format string, args ...any) func() string {
+	return func() string {
+		target := req.RequestURI
+		if target == "" && req.URL != nil {
+			target = req.URL.RequestURI()
+		}
+		return strings.TrimSpace(req.Method+" "+target) + ": " + fmt.Sprintf(format, args...)
+	}
+}
+
 // CombineHandler takes variadic list of handlers and produces one handler
 // that calls each handler in order.
 func CombineHandlers(handlers ...http.HandlerFunc) http.HandlerFunc {
@@ -48,18 +67,18 @@ func CombineHandlers(handlers ...http.HandlerFunc) http.HandlerFunc {
 // Alternatively you can pass in a matcher (ContainSubstring("/foo") and MatchRegexp("/foo/[a-f0-9]+") for example)
 func (g GHTTPWithGomega) VerifyRequest(method string, path any, rawQuery ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		g.gomega.Expect(req.Method).Should(Equal(method), "Method mismatch")
+		g.gomega.Expect(req.Method).Should(Equal(method), describe(req, "Method mismatch"))
 		switch p := path.(type) {
 		case types.GomegaMatcher:
-			g.gomega.Expect(req.URL.Path).Should(p, "Path mismatch")
+			g.gomega.Expect(req.URL.Path).Should(p, describe(req, "Path mismatch"))
 		default:
-			g.gomega.Expect(req.URL.Path).Should(Equal(path), "Path mismatch")
+			g.gomega.Expect(req.URL.Path).Should(Equal(path), describe(req, "Path mismatch"))
 		}
 		if len(rawQuery) > 0 {
 			values, err := url.ParseQuery(rawQuery[0])
-			g.gomega.Expect(err).ShouldNot(HaveOccurred(), "Expected RawQuery is malformed")
+			g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(req, "Expected RawQuery is malformed"))
 
-			g.gomega.Expect(req.URL.Query()).Should(Equal(values), "RawQuery mismatch")
+			g.gomega.Expect(req.URL.Query()).Should(Equal(values), describe(req, "RawQuery mismatch"))
 		}
 	}
 }
@@ -68,7 +87,7 @@ func (g GHTTPWithGomega) VerifyRequest(method string, path any, rawQuery ...stri
 // specified value
 func (g GHTTPWithGomega) VerifyContentType(contentType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		g.gomega.Expect(req.Header.Get("Content-Type")).Should(Equal(contentType))
+		g.gomega.Expect(req.Header.Get("Content-Type")).Should(Equal(contentType), describe(req, "Content-Type mismatch"))
 	}
 }
 
@@ -76,7 +95,7 @@ func (g GHTTPWithGomega) VerifyContentType(contentType string) http.HandlerFunc 
 // in Content-Type header
 func (g GHTTPWithGomega) VerifyMimeType(mimeType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		g.gomega.Expect(strings.Split(req.Header.Get("Content-Type"), ";")[0]).Should(Equal(mimeType))
+		g.gomega.Expect(strings.Split(req.Header.Get("Content-Type"), ";")[0]).Should(Equal(mimeType), describe(req, "Mime type mismatch"))
 	}
 }
 
@@ -85,12 +104,20 @@ func (g GHTTPWithGomega) VerifyMimeType(mimeType string) http.HandlerFunc {
 func (g GHTTPWithGomega) VerifyBasicAuth(username string, password string) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		auth := req.Header.Get("Authorization")
-		g.gomega.Expect(auth).ShouldNot(Equal(""), "Authorization header must be specified")
+		if !g.gomega.Expect(auth).ShouldNot(Equal(""), describe(req, "Authorization header must be specified")) {
+			return
+		}
+		scheme, encoded, _ := strings.Cut(auth, " ")
+		if !g.gomega.Expect(strings.EqualFold(scheme, "Basic")).Should(BeTrue(), describe(req, "Authorization header must use the Basic scheme")) {
+			return
+		}
 
-		decoded, err := base64.StdEncoding.DecodeString(auth[6:])
-		g.gomega.Expect(err).ShouldNot(HaveOccurred())
+		decoded, err := base64.StdEncoding.DecodeString(encoded)
+		if !g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(req, "Could not decode the Authorization header")) {
+			return
+		}
 
-		g.gomega.Expect(string(decoded)).Should(Equal(fmt.Sprintf("%s:%s", username, password)), "Authorization mismatch")
+		g.gomega.Expect(string(decoded)).Should(Equal(fmt.Sprintf("%s:%s", username, password)), describe(req, "Authorization mismatch"))
 	}
 }
 
@@ -103,7 +130,7 @@ func (g GHTTPWithGomega) VerifyHeader(header http.Header) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		for key, values := range header {
 			key = http.CanonicalHeaderKey(key)
-			g.gomega.Expect(req.Header[key]).Should(Equal(values), "Header mismatch for key: %s", key)
+			g.gomega.Expect(req.Header[key]).Should(Equal(values), describe(req, "Header mismatch for key: %s", key))
 		}
 	}
 }
@@ -123,9 +150,9 @@ func (g GHTTPWithGomega) VerifyHost(host any) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		switch p := host.(type) {
 		case types.GomegaMatcher:
-			g.gomega.Expect(req.Host).Should(p, "Host mismatch")
+			g.gomega.Expect(req.Host).Should(p, describe(req, "Host mismatch"))
 		default:
-			g.gomega.Expect(req.Host).Should(Equal(host), "Host mismatch")
+			g.gomega.Expect(req.Host).Should(Equal(host), describe(req, "Host mismatch"))
 		}
 	}
 }
@@ -137,8 +164,8 @@ func (g GHTTPWithGomega) VerifyBody(expectedBody []byte) http.HandlerFunc {
 		func(w http.ResponseWriter, req *http.Request) {
 			body, err := gutil.ReadAll(req.Body)
 			req.Body.Close()
-			g.gomega.Expect(err).ShouldNot(HaveOccurred())
-			g.gomega.Expect(body).Should(Equal(expectedBody), "Body Mismatch")
+			g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(req, "Could not read the request body"))
+			g.gomega.Expect(body).Should(Equal(expectedBody), describe(req, "Body Mismatch"))
 		},
 	)
 }
@@ -153,8 +180,8 @@ func (g GHTTPWithGomega) VerifyJSON(expectedJSON string) http.HandlerFunc {
 		func(w http.ResponseWriter, req *http.Request) {
 			body, err := gutil.ReadAll(req.Body)
 			req.Body.Close()
-			g.gomega.Expect(err).ShouldNot(HaveOccurred())
-			g.gomega.Expect(body).Should(MatchJSON(expectedJSON), "JSON Mismatch")
+			g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(req, "Could not read the request body"))
+			g.gomega.Expect(body).Should(MatchJSON(expectedJSON), describe(req, "JSON Mismatch"))
 		},
 	)
 }
@@ -175,12 +202,22 @@ func (g GHTTPWithGomega) VerifyJSONRepresenting(object any) http.HandlerFunc {
 //
 // The request must contain *all* of the specified values, but it is allowed to have additional
 // form values beyond the passed in set.
+//
+// Both URL-encoded and multipart/form-data requests are supported.  For multipart requests only the
+// non-file fields are checked; use VerifyFormFile to verify uploaded files.
+//
+// Verifying a form parses the request, which consumes its body: a later VerifyBody in the same
+// CombineHandlers will not see the raw body.  Parsing is idempotent, so any number of form verifiers can be combined.
+//
+// If a key appears in both the query string and the body, net/http orders its values differently for urlencoded
+// and multipart requests, so VerifyFormKV with several values for such a key is order-sensitive.
 func (g GHTTPWithGomega) VerifyForm(values url.Values) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		err := r.ParseForm()
-		g.gomega.Expect(err).ShouldNot(HaveOccurred())
+		if !g.parseForm(r) {
+			return
+		}
 		for key, vals := range values {
-			g.gomega.Expect(r.Form[key]).Should(Equal(vals), "Form mismatch for key: %s", key)
+			g.gomega.Expect(r.Form[key]).Should(Equal(vals), describe(r, "Form mismatch for key: %s", key))
 		}
 	}
 }
@@ -192,6 +229,101 @@ func (g GHTTPWithGomega) VerifyFormKV(key string, values ...string) http.Handler
 	return g.VerifyForm(url.Values{key: values})
 }
 
+// VerifyFormFile returns a handler that verifies a multipart/form-data request includes a file
+// uploaded under the form field key.
+//
+// filename is a string or a Gomega matcher.  contents is a string, a []byte, or a Gomega matcher;
+// matchers receive the file's contents as a string, so matchers like ContainSubstring and MatchJSON work.
+// Plain values are compared with Equal.
+//
+// If exactly one file was uploaded under key, a mismatch fails the test and says whether the filename
+// or the contents did not match.  If several files were uploaded under key, the verification passes if any one
+// of them satisfies both filename and contents; otherwise it fails and lists the filenames received.
+//
+// The test also fails if the request is not multipart/form-data or has no file under key.
+//
+// Verifying a file parses the request, which consumes its body: a later VerifyBody in the same
+// CombineHandlers will not see the raw body.  Parsing is idempotent, so VerifyForm, VerifyFormKV and
+// VerifyFormFile can be freely combined.
+func (g GHTTPWithGomega) VerifyFormFile(key string, filename any, contents any) http.HandlerFunc {
+	filenameExpected, filenameMatcher := g.formFileExpectation("filename", filename)
+	contentsExpected, contentsMatcher := g.formFileExpectation("contents", contents)
+	return func(w http.ResponseWriter, r *http.Request) {
+		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if !g.gomega.Expect(mediaType).Should(Equal("multipart/form-data"), describe(r, "VerifyFormFile requires a multipart/form-data request")) {
+			return
+		}
+		if !g.parseForm(r) {
+			return
+		}
+		keys := slices.Sorted(maps.Keys(r.MultipartForm.File))
+		if !g.gomega.Expect(keys).Should(ContainElement(key), describe(r, "Form has no file for key %q", key)) {
+			return
+		}
+		headers := r.MultipartForm.File[key]
+		names := make([]string, len(headers))
+		data := make([]string, len(headers))
+		for i, header := range headers {
+			names[i] = header.Filename
+			f, err := header.Open()
+			if !g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(r, "Could not open form file %q", header.Filename)) {
+				return
+			}
+			b, err := io.ReadAll(f)
+			f.Close()
+			if !g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(r, "Could not read form file %q", header.Filename)) {
+				return
+			}
+			data[i] = string(b)
+		}
+		if len(headers) == 1 {
+			if g.gomega.Expect(names[0]).Should(filenameMatcher, describe(r, "Form file %q filename", key)) {
+				g.gomega.Expect(data[0]).Should(contentsMatcher, describe(r, "Form file %q contents", key))
+			}
+			return
+		}
+		if !g.gomega.Expect(names).Should(ContainElement(filenameExpected), describe(r, "No file under form key %q has a matching filename", key)) {
+			return
+		}
+		var candidates []string
+		for i := range names {
+			if ok, err := filenameMatcher.Match(names[i]); err == nil && ok {
+				candidates = append(candidates, data[i])
+			}
+		}
+		g.gomega.Expect(candidates).Should(ContainElement(contentsExpected), describe(r, "No file under form key %q with a matching filename has matching contents.  Files received: %q", key, names))
+	}
+}
+
+// parseForm parses the request itself (not a copy) so that every verifier in a CombineHandlers sees the form.
+// It reports whether parsing succeeded.
+func (g GHTTPWithGomega) parseForm(r *http.Request) bool {
+	var err error
+	if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType == "multipart/form-data" {
+		err = r.ParseMultipartForm(32 << 20)
+	} else {
+		err = r.ParseForm()
+	}
+	return g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(r, "Could not parse the request's form"))
+}
+
+// formFileExpectation returns the expectation to hand to Gomega (a matcher or a plain string, so failure
+// output reads naturally) along with a matcher for filtering files in the multi-file case.
+func (g GHTTPWithGomega) formFileExpectation(what string, expected any) (any, types.GomegaMatcher) {
+	switch v := expected.(type) {
+	case types.GomegaMatcher:
+		return v, v
+	case string:
+		return v, Equal(v)
+	case []byte:
+		if what == "contents" {
+			return string(v), Equal(string(v))
+		}
+	}
+	g.gomega.Expect(expected).Should(BeAssignableToTypeOf(""), "VerifyFormFile %s must be a string, a Gomega matcher or (for contents) a []byte, got %T", what, expected)
+	return "", Equal("")
+}
+
 // VerifyProtoRepresenting returns a handler that verifies that the body of the request is a valid protobuf
 // representation of the passed message.
 //
@@ -201,20 +333,22 @@ func (g GHTTPWithGomega) VerifyProtoRepresenting(expected protoiface.MessageV1) 
 		g.VerifyContentType("application/x-protobuf"),
 		func(w http.ResponseWriter, req *http.Request) {
 			body, err := gutil.ReadAll(req.Body)
-			g.gomega.Expect(err).ShouldNot(HaveOccurred())
+			g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(req, "Could not read the request body"))
 			req.Body.Close()
 
 			expectedType := reflect.TypeOf(expected)
 			actualValuePtr := reflect.New(expectedType.Elem())
 
 			actual, ok := actualValuePtr.Interface().(protoiface.MessageV1)
-			g.gomega.Expect(ok).Should(BeTrueBecause("Message value should be a protoiface.MessageV1"))
+			if !g.gomega.Expect(ok).Should(BeTrueBecause("Message value should be a protoiface.MessageV1"), describe(req, "Expected message type")) {
+				return
+			}
 
 			err = proto.Unmarshal(body, protoadapt.MessageV2Of(actual))
-			g.gomega.Expect(err).ShouldNot(HaveOccurred(), "Failed to unmarshal protobuf")
+			g.gomega.Expect(err).ShouldNot(HaveOccurred(), describe(req, "Failed to unmarshal protobuf"))
 
 			g.gomega.Expect(proto.Equal(protoadapt.MessageV2Of(expected), protoadapt.MessageV2Of(actual))).
-				Should(BeTrue(), "ProtoBuf Mismatch")
+				Should(BeTrue(), describe(req, "ProtoBuf Mismatch"))
 		},
 	)
 }
@@ -294,7 +428,7 @@ func (g GHTTPWithGomega) RespondWithJSONEncoded(statusCode int, object any, opti
 	if _, found := headers["Content-Type"]; !found {
 		headers["Content-Type"] = []string{"application/json"}
 	}
-	return RespondWith(statusCode, string(data), headers)
+	return g.RespondWith(statusCode, string(data), headers)
 }
 
 /*
@@ -351,6 +485,37 @@ func (g GHTTPWithGomega) RespondWithProto(statusCode int, message protoadapt.Mes
 	}
 }
 
+// OrderedHandlers returns a handler that dispatches successive requests to the passed-in handlers in turn:
+// the first request goes to handlers[0], the second to handlers[1], and so on.
+// It is intended for use with Server.RouteToHandler when a route must respond differently on successive calls.
+// (To run several handlers against a single request use CombineHandlers.)
+//
+// Once exhausted, further requests fail the test, regardless of the server's AllowUnhandledRequests setting.
+// The call count lives in the returned handler, so construct a fresh one per spec.
+func (g GHTTPWithGomega) OrderedHandlers(handlers ...http.HandlerFunc) http.HandlerFunc {
+	var lock sync.Mutex
+	count := 0
+
+	return func(w http.ResponseWriter, req *http.Request) {
+		lock.Lock()
+		var handler http.HandlerFunc
+		if count < len(handlers) {
+			handler = handlers[count]
+			count++
+		}
+		lock.Unlock()
+
+		if handler != nil {
+			handler(w, req)
+			return
+		}
+
+		formatted, err := httputil.DumpRequest(req, true)
+		g.gomega.Expect(err).NotTo(HaveOccurred(), "Encountered error while dumping HTTP request")
+		g.gomega.Expect(string(formatted)).Should(BeNil(), fmt.Sprintf("Received Unhandled Request: all %d OrderedHandlers already used", len(handlers)))
+	}
+}
+
 func VerifyRequest(method string, path any, rawQuery ...string) http.HandlerFunc {
 	return NewGHTTPWithGomega(gomega.Default).VerifyRequest(method, path, rawQuery...)
 }
@@ -399,6 +564,10 @@ func VerifyFormKV(key string, values ...string) http.HandlerFunc {
 	return NewGHTTPWithGomega(gomega.Default).VerifyFormKV(key, values...)
 }
 
+func VerifyFormFile(key string, filename any, contents any) http.HandlerFunc {
+	return NewGHTTPWithGomega(gomega.Default).VerifyFormFile(key, filename, contents)
+}
+
 func VerifyProtoRepresenting(expected protoiface.MessageV1) http.HandlerFunc {
 	return NewGHTTPWithGomega(gomega.Default).VerifyProtoRepresenting(expected)
 }
@@ -421,4 +590,15 @@ func RespondWithJSONEncodedPtr(statusCode *int, object any, optionalHeader ...ht
 
 func RespondWithProto(statusCode int, message protoadapt.MessageV1, optionalHeader ...http.Header) http.HandlerFunc {
 	return NewGHTTPWithGomega(gomega.Default).RespondWithProto(statusCode, message, optionalHeader...)
+}
+
+// OrderedHandlers returns a handler that dispatches successive requests to the passed-in handlers in turn:
+// the first request goes to handlers[0], the second to handlers[1], and so on.
+// It is intended for use with Server.RouteToHandler when a route must respond differently on successive calls.
+// (To run several handlers against a single request use CombineHandlers.)
+//
+// Once exhausted, further requests fail the test, regardless of the server's AllowUnhandledRequests setting.
+// The call count lives in the returned handler, so construct a fresh one per spec.
+func OrderedHandlers(handlers ...http.HandlerFunc) http.HandlerFunc {
+	return NewGHTTPWithGomega(gomega.Default).OrderedHandlers(handlers...)
 }
