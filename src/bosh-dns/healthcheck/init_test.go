@@ -93,7 +93,8 @@ var _ = AfterEach(func() {
 
 	Expect(healthFile.Close()).To(Succeed())
 
-	Expect(os.RemoveAll(tmpDir)).To(Succeed())
+	// PowerShell can still hold the health script open after the server exits.
+	Eventually(func() error { return os.RemoveAll(tmpDir) }, 5*time.Second).Should(Succeed())
 })
 
 var _ = SynchronizedAfterSuite(func() {
