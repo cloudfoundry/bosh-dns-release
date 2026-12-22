@@ -1,0 +1,56 @@
+name: bosh-dns
+version: 1.39.41
+commit_hash: f48d6e5a
+uncommitted_changes: false
+jobs:
+- name: acceptance-tests-windows
+  version: 0bc52f47592ba7a1a3d61da9bdfdb650388e39feb794a555149d279f35e034f4
+  fingerprint: 0bc52f47592ba7a1a3d61da9bdfdb650388e39feb794a555149d279f35e034f4
+  sha1: sha256:69f38dc9bac354aa8690c570e9da9f2ab2589326ddac069f96bbdc82be6f5f07
+  packages:
+  - golang-1-windows
+  - acceptance-tests-windows
+- name: bosh-dns
+  version: 16dd7d3bdc5dee6065eb895a443a11d60576af437806e31ad3dd3f57c5dea12d
+  fingerprint: 16dd7d3bdc5dee6065eb895a443a11d60576af437806e31ad3dd3f57c5dea12d
+  sha1: sha256:d0d74d3206b56028350af81c28515e76c1ab9d1d6f0fe64c0b643b0ff4dff39e
+  packages:
+  - bosh-dns
+- name: bosh-dns-windows
+  version: af321defb97cd7b778db2a2d90eb3dc70774fac6e3992bef734f46b52320d060
+  fingerprint: af321defb97cd7b778db2a2d90eb3dc70774fac6e3992bef734f46b52320d060
+  sha1: sha256:358658e7a42ec30d92821fa427caa0339e05b0c57a2dc967f8df0c3250be9eee
+  packages:
+  - bosh-dns-windows
+packages:
+- name: acceptance-tests-windows
+  version: f1dc2d6afe86fdb6980fdf7f1dc4335cf9507133d84b63d5b1f39977f23a05f0
+  fingerprint: f1dc2d6afe86fdb6980fdf7f1dc4335cf9507133d84b63d5b1f39977f23a05f0
+  sha1: sha256:8c6ebe8569cb545b3cb091c51a217120c7ad16e00d849927e04933b84798dd17
+  dependencies: []
+- name: bosh-dns
+  version: 34b6a24036a89412050ee337576c7f3e7c6786e9048fc94fa85bbf5d53cc51f3
+  fingerprint: 34b6a24036a89412050ee337576c7f3e7c6786e9048fc94fa85bbf5d53cc51f3
+  sha1: sha256:b10c2c6213a215e7f13c67566d3e42a6c42c99b0c5755d36d3aba474b6ad3564
+  dependencies:
+  - golang-1-linux
+- name: bosh-dns-windows
+  version: d39d733c75baf5698aa03e1355e5cec9100954afe4d22a31b7d2941bdd247e16
+  fingerprint: d39d733c75baf5698aa03e1355e5cec9100954afe4d22a31b7d2941bdd247e16
+  sha1: sha256:dd114e1136d53e4f4e6282f1e073c7f9627dec069a2dcd396c6c769a5ba04fab
+  dependencies:
+  - golang-1-windows
+- name: golang-1-linux
+  version: a4b9691a812fb7d4d176d4e4f8c781a9eb2184b10c63cb78d6ad113ade19d2dc
+  fingerprint: a4b9691a812fb7d4d176d4e4f8c781a9eb2184b10c63cb78d6ad113ade19d2dc
+  sha1: sha256:ea489c35e1657d92b45f3f2419e192afab05b7ee0fbbef9a02bd569350fa9f82
+  dependencies: []
+- name: golang-1-windows
+  version: d2a4edbe77fe780f0dc11eec531d57e6218220db9d69fb59a31356ba94ef3843
+  fingerprint: d2a4edbe77fe780f0dc11eec531d57e6218220db9d69fb59a31356ba94ef3843
+  sha1: sha256:ea31af21908748ea12d1a6f1cbbcc1134e89dfb0b4d0ebe669f50383202ef013
+  dependencies: []
+license:
+  version: bcc45d485856f77feb9b7c4f58e53712477ab73f0e6eb523da0230d226c56fa2
+  fingerprint: bcc45d485856f77feb9b7c4f58e53712477ab73f0e6eb523da0230d226c56fa2
+  sha1: sha256:465fb1d96e8588bed4d393a752197487d692723ea7fd2cc86124cb663f11e8b6

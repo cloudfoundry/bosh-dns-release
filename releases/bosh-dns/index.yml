@@ -35,6 +35,8 @@ builds:
     version: 1.20.0
   3de99f62-36ce-4fad-50ca-df1f404669c4:
     version: 1.23.0
+  41011f81-b226-429a-6512-b02459426df1:
+    version: 1.39.41
   442b6342-022a-4c54-4126-ed6c41ab9ca9:
     version: 1.39.24
   45985996-e5b6-4cd5-7b60-855abc35641e:
