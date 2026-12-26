@@ -3,17 +3,17 @@ module bosh-dns
 go 1.26.12
 
 require (
-	code.cloudfoundry.org/clock v1.100.0
+	code.cloudfoundry.org/clock v1.101.0
 	code.cloudfoundry.org/tlsconfig v0.69.0
 	code.cloudfoundry.org/workpool v0.0.0-20250911194158-1489753f182e
-	github.com/cloudfoundry/bosh-utils v0.0.681
+	github.com/cloudfoundry/bosh-utils v0.0.683
 	github.com/cloudfoundry/gosigar v1.3.134
 	github.com/coredns/coredns v1.15.0
 	github.com/maxbrunsfeld/counterfeiter/v6 v6.14.0
 	github.com/miekg/dns v1.1.74
 	github.com/nu7hatch/gouuid v0.0.0-20131221200532-179d4d0c4d8d
-	github.com/onsi/ginkgo/v2 v2.40.0
-	github.com/onsi/gomega v1.47.2
+	github.com/onsi/ginkgo/v2 v2.40.3
+	github.com/onsi/gomega v1.47.5
 	github.com/prometheus/client_golang v1.25.0
 	github.com/rcrowley/go-metrics v0.0.0-20250401214520-65e299d6c5c9
 	golang.org/x/sys v0.51.0
@@ -27,7 +27,7 @@ require (
 	github.com/bmatcuk/doublestar v1.3.4 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cloudfoundry/go-socks5 v0.0.0-20250423223041-4ad5fea42851 // indirect
-	github.com/cloudfoundry/socks5-proxy v0.2.200 // indirect
+	github.com/cloudfoundry/socks5-proxy v0.2.202 // indirect
 	github.com/coredns/caddy v1.1.4 // indirect
 	github.com/coreos/go-systemd/v22 v22.8.0 // indirect
 	github.com/flynn/go-shlex v0.0.0-20150515145356-3f9db97f8568 // indirect
@@ -43,10 +43,10 @@ require (
 	github.com/mdlayher/vsock v1.4.0 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/opentracing/opentracing-go v1.2.0 // indirect
-	github.com/pandatix/go-abnf v0.5.5 // indirect
+	github.com/pandatix/go-abnf v0.6.0 // indirect
 	github.com/pires/go-proxyproto v0.16.0 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect
-	github.com/prometheus/common v0.74.0 // indirect
+	github.com/prometheus/common v0.75.0 // indirect
 	github.com/prometheus/exporter-toolkit v0.21.0 // indirect
 	github.com/prometheus/procfs v0.23.0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
