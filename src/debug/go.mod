@@ -5,22 +5,22 @@ go 1.26.12
 require (
 	bosh-dns v0.0.0
 	code.cloudfoundry.org/tlsconfig v0.69.0
-	github.com/cloudfoundry/bosh-cli/v7 v7.11.4
-	github.com/cloudfoundry/bosh-utils v0.0.681
+	github.com/cloudfoundry/bosh-cli/v7 v7.11.5
+	github.com/cloudfoundry/bosh-utils v0.0.683
 	github.com/jessevdk/go-flags v1.6.1
-	github.com/onsi/ginkgo/v2 v2.40.0
-	github.com/onsi/gomega v1.47.2
+	github.com/onsi/ginkgo/v2 v2.40.3
+	github.com/onsi/gomega v1.47.5
 )
 
 require (
-	code.cloudfoundry.org/clock v1.100.0 // indirect
+	code.cloudfoundry.org/clock v1.101.0 // indirect
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/VividCortex/ewma v1.2.0 // indirect
 	github.com/bmatcuk/doublestar v1.3.4 // indirect
 	github.com/cheggaaa/pb/v3 v3.3.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/cloudfoundry/go-socks5 v0.0.0-20250423223041-4ad5fea42851 // indirect
-	github.com/cloudfoundry/socks5-proxy v0.2.200 // indirect
+	github.com/cloudfoundry/socks5-proxy v0.2.202 // indirect
 	github.com/cppforlife/go-semi-semantic v0.0.0-20160921010311-576b6af77ae4 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/fatih/color v1.19.0 // indirect
@@ -32,7 +32,7 @@ require (
 	github.com/jpillora/backoff v1.1.0 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
-	github.com/mattn/go-runewidth v0.0.33 // indirect
+	github.com/mattn/go-runewidth v0.0.34 // indirect
 	github.com/miekg/dns v1.1.74 // indirect
 	github.com/nu7hatch/gouuid v0.0.0-20131221200532-179d4d0c4d8d // indirect
 	github.com/nxadm/tail v1.4.11 // indirect
